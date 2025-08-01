@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import Contacts from 'react-native-contacts';
 import Icon from 'react-native-vector-icons/Ionicons';
+import ImmediatePhoneCall from 'react-native-immediate-phone-call';
 
 async function requestContactsPermission() {
   if (Platform.OS === 'android') {
@@ -74,22 +75,59 @@ function App() {
     setFilteredContacts(filtered);
   };
 
-  const makeDirectCall = async (phone) => {
-    const granted = await PermissionsAndroid.request(
-      PermissionsAndroid.PERMISSIONS.CALL_PHONE,
-      {
-        title: 'Call Permission',
-        message: 'App needs permission to make calls directly',
-        buttonPositive: 'OK',
-      }
-    );
+  const sanitizeNumber = (phone) => {
+    return phone.replace(/(?!^\+)\D/g, '');
+  };
 
-    if (granted === PermissionsAndroid.RESULTS.GRANTED) {
-      DirectCall.makeCall(phone);
+  const makeDirectCall = async (phone) => {
+    if (!phone || phone === 'No number') return;
+
+    const cleaned = sanitizeNumber(phone);
+
+    if (Platform.OS === 'android') {
+      try {
+        const granted = await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.CALL_PHONE,
+          {
+            title: 'Call Permission',
+            message: 'This app needs permission to place calls directly.',
+            buttonPositive: 'OK',
+          }
+        );
+
+        if (granted === PermissionsAndroid.RESULTS.GRANTED) {
+          try {
+            ImmediatePhoneCall.immediatePhoneCall(cleaned);
+          } catch (err) {
+            console.warn('ImmediatePhoneCall failed:', err);
+            Alert.alert('Error', 'Direct call failed; opening dialer instead.');
+            Linking.openURL(`tel:${cleaned}`).catch(() =>
+              Alert.alert('Error', 'Unable to open dialer')
+            );
+          }
+        } else {
+          Alert.alert(
+            'Permission Denied',
+            'Cannot place call directly; opening dialer instead.'
+          );
+          Linking.openURL(`tel:${cleaned}`).catch(() =>
+            Alert.alert('Error', 'Unable to open dialer')
+          );
+        }
+      } catch (err) {
+        console.warn('Permission request error:', err);
+        Linking.openURL(`tel:${cleaned}`).catch(() =>
+          Alert.alert('Error', 'Unable to open dialer')
+        );
+      }
     } else {
-      Alert.alert('Permission Denied', 'Cannot make the call');
+      // iOS: always goes through dialer prompt
+      Linking.openURL(`tel:${cleaned}`).catch(() =>
+        Alert.alert('Error', 'Unable to make a call')
+      );
     }
   };
+
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#F5F5F5" />
@@ -139,14 +177,7 @@ function App() {
               </View>
 
               <TouchableOpacity
-                onPress={() => {
-                  if (phone !== 'No number') {
-                    const url = `tel:${phone}`;
-                    Linking.openURL(url).catch(err =>
-                      Alert.alert('Error', 'Unable to make a call'),
-                    );
-                  }
-                }}
+                onPress={() => makeDirectCall(phone)}
                 style={styles.callButton}
               >
                 <Icon name="call-outline" size={22} color="#2563EB" />
