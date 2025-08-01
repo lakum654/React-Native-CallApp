@@ -13,6 +13,7 @@ import {
   Image,
   TouchableOpacity,
   Linking,
+  Pressable
 } from 'react-native';
 import Contacts from 'react-native-contacts';
 import Icon from 'react-native-vector-icons/Ionicons';
@@ -46,20 +47,38 @@ function App() {
   const [contacts, setContacts] = useState([]);
   const [filteredContacts, setFilteredContacts] = useState([]);
   const [searchText, setSearchText] = useState('');
+  const [showWithoutNumber, setShowWithoutNumber] = useState(true); // toggle: true = include no-number at bottom
+
+
+  const hasPhoneNumber = (contact) => {
+    const num = contact.phoneNumbers?.[0]?.number;
+    return !!(num && num.trim().length > 0);
+  };
+
+  const sortContacts = (list) => {
+    return [...list].sort((a, b) => {
+      const nameA = (a.givenName || a.displayName || '').toLowerCase();
+      const nameB = (b.givenName || b.displayName || '').toLowerCase();
+      if (nameA < nameB) return -1;
+      if (nameA > nameB) return 1;
+      return 0;
+    });
+  };
 
   useEffect(() => {
     (async () => {
       const permissionGranted = await requestContactsPermission();
       if (permissionGranted) {
-        Contacts.getAll()
-          .then((contacts) => {
-            setContacts(contacts);
-            setFilteredContacts(contacts);
-          })
-          .catch((e) => {
-            console.warn('Error fetching contacts', e);
-            Alert.alert('Error', 'Failed to load contacts');
-          });
+        try {
+          const allContacts = await Contacts.getAll();
+          const withNumbers = allContacts.filter(hasPhoneNumber);
+          const ordered = sortContacts(withNumbers);
+          setContacts(ordered);
+          setFilteredContacts(ordered);
+        } catch (e) {
+          console.warn('Error fetching contacts', e);
+          Alert.alert('Error', 'Failed to load contacts');
+        }
       }
     })();
   }, []);
@@ -67,13 +86,18 @@ function App() {
   const handleSearch = (text) => {
     setSearchText(text);
     const lower = text.toLowerCase();
-    const filtered = contacts.filter(contact => {
+    const filtered = contacts.filter((contact) => {
       const name = contact.displayName || `${contact.givenName} ${contact.familyName}`;
       const phone = contact.phoneNumbers?.[0]?.number || '';
-      return name.toLowerCase().includes(lower) || phone.includes(lower);
+      return (
+        (name && name.toLowerCase().includes(lower)) ||
+        (phone && phone.includes(lower))
+      );
     });
-    setFilteredContacts(filtered);
+    setFilteredContacts(sortContacts(filtered));
   };
+
+
 
   const sanitizeNumber = (phone) => {
     return phone.replace(/(?!^\+)\D/g, '');
@@ -128,16 +152,50 @@ function App() {
     }
   };
 
+  const letterColorMap = {
+    A: '#10B981', // green
+    B: '#6366F1', // indigo
+    C: '#F59E0B', // amber
+    D: '#EF4444', // red
+    E: '#8B5CF6', // purple
+    F: '#22D3EE', // cyan
+    G: '#F472B6', // pink
+    H: '#84CC16', // lime
+    I: '#FCD34D', // yellow
+    J: '#F97316', // orange
+    K: '#3B82F6', // blue
+    L: '#0EA5E9',
+    M: '#A78BFA',
+    N: '#EC4899',
+    O: '#14B8A6',
+    P: '#F43F5E',
+    Q: '#6366F1',
+    R: '#7C3AED',
+    S: '#22C55E',
+    T: '#F59E0B',
+    U: '#E11D48',
+    V: '#10B981',
+    W: '#3B82F6',
+    X: '#9333EA',
+    Y: '#FCD34D',
+    Z: '#FB7185',
+  };
+
+  const getColorForLetter = (letter) => {
+    if (!letter) return '#CBD5E1'; // fallback gray
+    const up = letter.toUpperCase();
+    return letterColorMap[up] || '#6366F1';
+  };
+
+
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#F5F5F5" />
 
       {/* Header */}
-      <View style={styles.header}>        
-        <Text style={styles.headerTitle}>Contacts</Text>       
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Contacts</Text>
       </View>
-
-
 
       {/* Search Bar */}
       <View style={styles.searchWrapper}>
@@ -153,41 +211,58 @@ function App() {
 
       {/* Contact List */}
       <View style={{ flex: 1, backgroundColor: '#FFF' }}>
-      <FlatList
-        data={filteredContacts}
-        keyExtractor={(item) => item.recordID}
-        renderItem={({ item }) => {
-          const name = item.displayName || `${item.givenName} ${item.familyName}`;
-          const phone = item.phoneNumbers?.[0]?.number || 'No number';
-          const avatarUri = item.thumbnailPath;
-          const firstLetter = name?.trim()?.charAt(0)?.toUpperCase() || '?';
+        <FlatList
+          data={filteredContacts}
+          keyExtractor={(item) => item.recordID}
+          renderItem={({ item }) => {
+            const name = item.displayName || `${item.givenName} ${item.familyName}`;
+            const phone = item.phoneNumbers?.[0]?.number || 'No number';
+            const avatarUri = item.thumbnailPath;
+            const firstLetter = name?.trim()?.charAt(0)?.toUpperCase() || '?';
+            const avatarBg = getColorForLetter(firstLetter);
 
-          return (
-            <View style={styles.contactItem}>
-              {avatarUri ? (
-                <Image source={{ uri: avatarUri }} style={styles.contactImage} />
-              ) : (
-                <View style={styles.initialsCircle}>
-                  <Text style={styles.initialsText}>{firstLetter}</Text>
+            return (
+              <View style={styles.contactItem}>
+                {avatarUri ? (
+                  <Image source={{ uri: avatarUri }} style={styles.contactImage} />
+                ) : (
+                  <View style={[styles.initialsCircle, { backgroundColor: avatarBg }]}>
+                    <Text style={[styles.initialsText, { color: '#fff' }]}>
+                      {firstLetter}
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.contactDetails}>
+                  <Text style={[styles.contactName, { color: avatarBg }]}>{name}</Text>
+                  <Text style={styles.contactPhone}>{phone}</Text>
                 </View>
-              )}
-              <View style={styles.contactDetails}>
-                <Text style={styles.contactName}>{name}</Text>
-                <Text style={styles.contactPhone}>{phone}</Text>
+
+                <Pressable
+                  onPress={() => makeDirectCall(phone)}
+                  style={({ pressed }) => [
+                    styles.callButton,
+                    pressed && {
+                      transform: [{ scale: 0.95 }],
+                      opacity: 0.9,
+                      backgroundColor: avatarBg,
+                      borderColor: avatarBg
+                    },
+                  ]}
+                >
+                  {({ pressed }) => (
+                    <Icon
+                      name="call-outline"
+                      size={22}
+                      color={pressed ? '#fff' : avatarBg}
+                    />
+                  )}
+                </Pressable>
+
               </View>
-
-              <TouchableOpacity
-                onPress={() => makeDirectCall(phone)}
-                style={styles.callButton}
-              >
-                <Icon name="call-outline" size={22} color="#2563EB" />
-              </TouchableOpacity>
-
-            </View>
-          );
-        }}
-        ListEmptyComponent={<Text style={styles.empty}>No contacts found</Text>}
-      />
+            );
+          }}
+          ListEmptyComponent={<Text style={styles.empty}>No contacts found</Text>}
+        />
       </View>
     </View>
   );
@@ -222,7 +297,7 @@ const styles = StyleSheet.create({
   backIcon: {
     fontSize: 24,
     color: '#6B7280',
-  }, 
+  },
   addIcon: {
     fontSize: 26,
     color: '#2563EB',
@@ -282,7 +357,7 @@ const styles = StyleSheet.create({
   contactDetails: {
     marginLeft: 14,
     flex: 1,
-  },   
+  },
   empty: {
     textAlign: 'center',
     fontSize: 16,
@@ -293,11 +368,14 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#E0ECFF', // soft blue background (optional)
+    backgroundColor: '#E0ECFF',
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 8,
+    borderWidth: 2,
+    borderColor: '#E0ECFF',
   },
+
   callIcon: {
     fontSize: 18,
     color: '#2563EB',
