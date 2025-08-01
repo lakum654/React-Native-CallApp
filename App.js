@@ -74,6 +74,22 @@ function App() {
     setFilteredContacts(filtered);
   };
 
+  const makeDirectCall = async (phone) => {
+    const granted = await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.CALL_PHONE,
+      {
+        title: 'Call Permission',
+        message: 'App needs permission to make calls directly',
+        buttonPositive: 'OK',
+      }
+    );
+
+    if (granted === PermissionsAndroid.RESULTS.GRANTED) {
+      DirectCall.makeCall(phone);
+    } else {
+      Alert.alert('Permission Denied', 'Cannot make the call');
+    }
+  };
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#F5F5F5" />
