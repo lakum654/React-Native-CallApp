@@ -7,16 +7,17 @@ import {
   TouchableOpacity,
   StyleSheet,
   PermissionsAndroid,
+  Platform,
   Linking,
   Alert,
-  Platform,
+  Image,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import CallLogs from 'react-native-call-log';
 import GraphemeSplitter from 'grapheme-splitter';
 import ImmediatePhoneCall from 'react-native-immediate-phone-call';
+import Contacts from 'react-native-contacts';
 
-// Request permissions
 async function requestPermissions() {
   const granted = await PermissionsAndroid.requestMultiple([
     PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
@@ -24,13 +25,15 @@ async function requestPermissions() {
     PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
   ]);
   return Object.values(granted).every(
-    (status) => status === PermissionsAndroid.RESULTS.GRANTED
+    status => status === PermissionsAndroid.RESULTS.GRANTED,
   );
 }
 
 export default function Recent() {
   const [logs, setLogs] = useState([]);
+  const [contacts, setContacts] = useState([]);
   const [search, setSearch] = useState('');
+  const splitter = new GraphemeSplitter();
 
   useEffect(() => {
     (async () => {
@@ -39,21 +42,24 @@ export default function Recent() {
         try {
           const callLogs = await CallLogs.load(150);
           setLogs(callLogs);
+
+          // Load all contacts for matching images
+          const allContacts = await Contacts.getAll();
+          setContacts(allContacts);
         } catch (e) {
-          console.log('Error fetching call logs', e);
+          console.log('Error fetching call logs or contacts', e);
         }
       }
     })();
   }, []);
 
   // Filtered Logs
-  const filteredLogs = logs.filter((log) =>
-    (log.name || log.phoneNumber).toLowerCase().includes(search.toLowerCase())
+  const filteredLogs = logs.filter(log =>
+    (log.name || log.phoneNumber).toLowerCase().includes(search.toLowerCase()),
   );
 
   // Group logs by Today, Yesterday, Older
   const sections = getGroupedSections(filteredLogs);
-  const splitter = new GraphemeSplitter();
 
   const getAvatarContent = (name, phoneNumber) => {
     if (name) {
@@ -66,6 +72,19 @@ export default function Recent() {
     return phoneNumber.charAt(0);
   };
 
+  const getContactImage = phoneNumber => {
+    if (!phoneNumber) return null;
+    const cleaned = phoneNumber.replace(/\D/g, '');
+
+    const matchedContact = contacts.find(contact =>
+      contact.phoneNumbers.some(
+        num => num.number.replace(/\D/g, '').endsWith(cleaned.slice(-7)), // match last 7 digits
+      ),
+    );
+
+    return matchedContact?.thumbnailPath || null;
+  };
+
   function formatDuration(seconds) {
     if (!seconds || isNaN(seconds)) return '0s';
     const mins = Math.floor(seconds / 60);
@@ -73,11 +92,11 @@ export default function Recent() {
     return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
   }
 
-  const sanitizeNumber = (phone) => {
+  const sanitizeNumber = phone => {
     return phone.replace(/(?!^\+)\D/g, '');
   };
 
-  const makeDirectCall = async (phone) => {
+  const makeDirectCall = async phone => {
     if (!phone) return;
     const cleaned = sanitizeNumber(phone);
 
@@ -89,7 +108,7 @@ export default function Recent() {
             title: 'Call Permission',
             message: 'This app needs permission to place calls directly.',
             buttonPositive: 'OK',
-          }
+          },
         );
 
         if (granted === PermissionsAndroid.RESULTS.GRANTED) {
@@ -113,12 +132,17 @@ export default function Recent() {
 
   const renderItem = ({ item }) => {
     const initials = getAvatarContent(item.name, item.phoneNumber);
+    const avatarUri = getContactImage(item.phoneNumber);
 
     return (
       <View style={styles.contactItem}>
-        <View style={styles.initialsCircle}>
-          <Text style={styles.initialsText}>{initials}</Text>
-        </View>
+        {avatarUri ? (
+          <Image source={{ uri: avatarUri }} style={styles.contactImage} />
+        ) : (
+          <View style={styles.initialsCircle}>
+            <Text style={styles.initialsText}>{initials}</Text>
+          </View>
+        )}
 
         <View style={styles.contactDetails}>
           <Text style={styles.contactName}>{item.name || 'Unknown'}</Text>
@@ -177,7 +201,6 @@ export default function Recent() {
   );
 }
 
-// Helper: Group logs by today, yesterday, older
 function getGroupedSections(logs) {
   const today = [];
   const yesterday = [];
@@ -187,7 +210,7 @@ function getGroupedSections(logs) {
   const todayDate = now.setHours(0, 0, 0, 0);
   const yesterdayDate = todayDate - 24 * 60 * 60 * 1000;
 
-  logs.forEach((log) => {
+  logs.forEach(log => {
     const logDate = parseInt(log.timestamp, 10);
     if (logDate >= todayDate) {
       today.push(log);
@@ -205,7 +228,6 @@ function getGroupedSections(logs) {
   return sections;
 }
 
-// Helper: call type color
 function getTypeColor(type) {
   switch (type) {
     case 'INCOMING':
@@ -220,7 +242,7 @@ function getTypeColor(type) {
 }
 
 const styles = StyleSheet.create({
-   container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: '#FFFFFF' },
   header: {
     paddingTop: 52,
     paddingBottom: 12,
@@ -238,7 +260,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1F2937',
   },
-  searchWrapper: { paddingHorizontal: 20, marginVertical: 12 },
+  searchWrapper: {
+    paddingHorizontal: 20,
+    marginVertical: 12,
+  },
   searchInput: {
     backgroundColor: '#F3F4F6',
     borderRadius: 20,
@@ -283,7 +308,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 18,
   },
-  contactDetails: { marginLeft: 14, flex: 1 },
+  contactImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+  },
+  contactDetails: {
+    marginLeft: 14,
+    flex: 1,
+  },
   contactName: {
     fontSize: 16,
     fontWeight: '600',
@@ -309,7 +342,10 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#E0ECFF',
   },
-  callIcon: { fontSize: 18, color: '#2563EB' },
+  callIcon: {
+    fontSize: 18,
+    color: '#2563EB',
+  },
   empty: {
     textAlign: 'center',
     fontSize: 16,

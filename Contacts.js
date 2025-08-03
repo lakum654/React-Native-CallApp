@@ -17,6 +17,7 @@ import {
 import Icon from 'react-native-vector-icons/Ionicons';
 import Contacts from 'react-native-contacts';
 import ImmediatePhoneCall from 'react-native-immediate-phone-call';
+import GraphemeSplitter from 'grapheme-splitter';
 
 // Request permission function
 const requestContactsPermission = async () => {
@@ -27,7 +28,7 @@ const requestContactsPermission = async () => {
         title: 'Contacts Permission',
         message: 'This app needs access to your contacts to display them.',
         buttonPositive: 'OK',
-      }
+      },
     );
     return granted === PermissionsAndroid.RESULTS.GRANTED;
   }
@@ -39,13 +40,14 @@ export default function Contact() {
   const [contacts, setContacts] = useState([]);
   const [filteredContacts, setFilteredContacts] = useState([]);
   const [searchText, setSearchText] = useState('');
+  const splitter = new GraphemeSplitter();
 
-  const hasPhoneNumber = (contact) => {
+  const hasPhoneNumber = contact => {
     const num = contact.phoneNumbers?.[0]?.number;
     return !!(num && num.trim().length > 0);
   };
 
-  const sortContacts = (list) => {
+  const sortContacts = list => {
     return [...list].sort((a, b) => {
       const nameA = (a.givenName || a.displayName || '').toLowerCase();
       const nameB = (b.givenName || b.displayName || '').toLowerCase();
@@ -71,11 +73,12 @@ export default function Contact() {
     })();
   }, []);
 
-  const handleSearch = (text) => {
+  const handleSearch = text => {
     setSearchText(text);
     const lower = text.toLowerCase();
-    const filtered = contacts.filter((contact) => {
-      const name = contact.displayName || `${contact.givenName} ${contact.familyName}`;
+    const filtered = contacts.filter(contact => {
+      const name =
+        contact.displayName || `${contact.givenName} ${contact.familyName}`;
       const phone = contact.phoneNumbers?.[0]?.number || '';
       return (
         (name && name.toLowerCase().includes(lower)) ||
@@ -85,11 +88,22 @@ export default function Contact() {
     setFilteredContacts(sortContacts(filtered));
   };
 
-  const sanitizeNumber = (phone) => {
+  const sanitizeNumber = phone => {
     return phone.replace(/(?!^\+)\D/g, '');
   };
 
-  const makeDirectCall = async (phone) => {
+  const getAvatarContent = (name, phoneNumber) => {
+    if (name) {
+      const graphemes = splitter.splitGraphemes(name.trim());
+      const firstChar = graphemes[0] || phoneNumber.charAt(0);
+      return /^[a-zA-Z0-9]$/.test(firstChar)
+        ? firstChar.toUpperCase()
+        : firstChar;
+    }
+    return phoneNumber.charAt(0);
+  };
+
+  const makeDirectCall = async phone => {
     if (!phone || phone === 'No number') return;
     const cleaned = sanitizeNumber(phone);
 
@@ -101,7 +115,7 @@ export default function Contact() {
             title: 'Call Permission',
             message: 'This app needs permission to place calls directly.',
             buttonPositive: 'OK',
-          }
+          },
         );
 
         if (granted === PermissionsAndroid.RESULTS.GRANTED) {
@@ -111,36 +125,57 @@ export default function Contact() {
             console.warn('ImmediatePhoneCall failed:', err);
             Alert.alert('Error', 'Direct call failed; opening dialer instead.');
             Linking.openURL(`tel:${cleaned}`).catch(() =>
-              Alert.alert('Error', 'Unable to open dialer')
+              Alert.alert('Error', 'Unable to open dialer'),
             );
           }
         } else {
           Linking.openURL(`tel:${cleaned}`).catch(() =>
-            Alert.alert('Error', 'Unable to open dialer')
+            Alert.alert('Error', 'Unable to open dialer'),
           );
         }
       } catch (err) {
         console.warn('Permission request error:', err);
         Linking.openURL(`tel:${cleaned}`).catch(() =>
-          Alert.alert('Error', 'Unable to open dialer')
+          Alert.alert('Error', 'Unable to open dialer'),
         );
       }
     } else {
       Linking.openURL(`tel:${cleaned}`).catch(() =>
-        Alert.alert('Error', 'Unable to make a call')
+        Alert.alert('Error', 'Unable to make a call'),
       );
     }
   };
 
   const letterColorMap = {
-    A: '#10B981', B: '#6366F1', C: '#F59E0B', D: '#EF4444', E: '#8B5CF6',
-    F: '#22D3EE', G: '#F472B6', H: '#84CC16', I: '#FCD34D', J: '#F97316',
-    K: '#3B82F6', L: '#0EA5E9', M: '#A78BFA', N: '#EC4899', O: '#14B8A6',
-    P: '#F43F5E', Q: '#6366F1', R: '#7C3AED', S: '#22C55E', T: '#F59E0B',
-    U: '#E11D48', V: '#10B981', W: '#3B82F6', X: '#9333EA', Y: '#FCD34D', Z: '#FB7185',
+    A: '#10B981',
+    B: '#6366F1',
+    C: '#F59E0B',
+    D: '#EF4444',
+    E: '#8B5CF6',
+    F: '#22D3EE',
+    G: '#F472B6',
+    H: '#84CC16',
+    I: '#FCD34D',
+    J: '#F97316',
+    K: '#3B82F6',
+    L: '#0EA5E9',
+    M: '#A78BFA',
+    N: '#EC4899',
+    O: '#14B8A6',
+    P: '#F43F5E',
+    Q: '#6366F1',
+    R: '#7C3AED',
+    S: '#22C55E',
+    T: '#F59E0B',
+    U: '#E11D48',
+    V: '#10B981',
+    W: '#3B82F6',
+    X: '#9333EA',
+    Y: '#FCD34D',
+    Z: '#FB7185',
   };
 
-  const getColorForLetter = (letter) => {
+  const getColorForLetter = letter => {
     if (!letter) return '#CBD5E1';
     const up = letter.toUpperCase();
     return letterColorMap[up] || '#6366F1';
@@ -170,21 +205,32 @@ export default function Contact() {
       <View style={{ flex: 1, backgroundColor: '#FFF' }}>
         <FlatList
           data={filteredContacts}
-          keyExtractor={(item) => item.recordID}
+          keyExtractor={item => item.recordID}
           renderItem={({ item }) => {
-            const name = item.displayName || `${item.givenName} ${item.familyName}`;
+            const name =
+              item.displayName || `${item.givenName} ${item.familyName}`;
             const phone = item.phoneNumbers?.[0]?.number || 'No number';
             const avatarUri = item.thumbnailPath;
-            const firstLetter = name?.trim()?.charAt(0)?.toUpperCase() || '?';
+            const firstLetter = getAvatarContent(name, phone);
             const avatarBg = getColorForLetter(firstLetter);
 
             return (
               <View style={styles.contactItem}>
                 {avatarUri ? (
-                  <Image source={{ uri: avatarUri }} style={styles.contactImage} />
+                  <Image
+                    source={{ uri: avatarUri }}
+                    style={styles.contactImage}
+                  />
                 ) : (
-                  <View style={[styles.initialsCircle, { backgroundColor: avatarBg }]}>
-                    <Text style={[styles.initialsText, { color: '#fff' }]}>{firstLetter}</Text>
+                  <View
+                    style={[
+                      styles.initialsCircle,
+                      { backgroundColor: avatarBg },
+                    ]}
+                  >
+                    <Text style={[styles.initialsText, { color: '#fff' }]}>
+                      {firstLetter}
+                    </Text>
                   </View>
                 )}
                 <View style={styles.contactDetails}>
@@ -215,7 +261,9 @@ export default function Contact() {
               </View>
             );
           }}
-          ListEmptyComponent={<Text style={styles.empty}>No contacts found</Text>}
+          ListEmptyComponent={
+            <Text style={styles.empty}>No contacts found</Text>
+          }
         />
       </View>
     </View>
