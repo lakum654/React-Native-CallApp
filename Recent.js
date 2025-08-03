@@ -7,11 +7,16 @@ import {
   TouchableOpacity,
   StyleSheet,
   PermissionsAndroid,
+  Linking,
+  Alert,
+  Platform,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import CallLogs from 'react-native-call-log';
 import GraphemeSplitter from 'grapheme-splitter';
+import ImmediatePhoneCall from 'react-native-immediate-phone-call';
 
+// Request permissions
 async function requestPermissions() {
   const granted = await PermissionsAndroid.requestMultiple([
     PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
@@ -19,11 +24,11 @@ async function requestPermissions() {
     PermissionsAndroid.PERMISSIONS.READ_CALL_LOG,
   ]);
   return Object.values(granted).every(
-    status => status === PermissionsAndroid.RESULTS.GRANTED,
+    (status) => status === PermissionsAndroid.RESULTS.GRANTED
   );
 }
 
-function Recent() {
+export default function Recent() {
   const [logs, setLogs] = useState([]);
   const [search, setSearch] = useState('');
 
@@ -42,20 +47,18 @@ function Recent() {
   }, []);
 
   // Filtered Logs
-  const filteredLogs = logs.filter(log =>
-    (log.name || log.phoneNumber).toLowerCase().includes(search.toLowerCase()),
+  const filteredLogs = logs.filter((log) =>
+    (log.name || log.phoneNumber).toLowerCase().includes(search.toLowerCase())
   );
 
   // Group logs by Today, Yesterday, Older
   const sections = getGroupedSections(filteredLogs);
-
   const splitter = new GraphemeSplitter();
 
   const getAvatarContent = (name, phoneNumber) => {
     if (name) {
       const graphemes = splitter.splitGraphemes(name.trim());
       const firstChar = graphemes[0] || phoneNumber.charAt(0);
-
       return /^[a-zA-Z0-9]$/.test(firstChar)
         ? firstChar.toUpperCase()
         : firstChar;
@@ -65,15 +68,48 @@ function Recent() {
 
   function formatDuration(seconds) {
     if (!seconds || isNaN(seconds)) return '0s';
-
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
-
-    if (mins > 0) {
-      return `${mins}m ${secs}s`;
-    }
-    return `${secs}s`;
+    return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
   }
+
+  const sanitizeNumber = (phone) => {
+    return phone.replace(/(?!^\+)\D/g, '');
+  };
+
+  const makeDirectCall = async (phone) => {
+    if (!phone) return;
+    const cleaned = sanitizeNumber(phone);
+
+    if (Platform.OS === 'android') {
+      try {
+        const granted = await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.CALL_PHONE,
+          {
+            title: 'Call Permission',
+            message: 'This app needs permission to place calls directly.',
+            buttonPositive: 'OK',
+          }
+        );
+
+        if (granted === PermissionsAndroid.RESULTS.GRANTED) {
+          try {
+            ImmediatePhoneCall.immediatePhoneCall(cleaned);
+          } catch (err) {
+            console.warn('ImmediatePhoneCall failed:', err);
+            Alert.alert('Error', 'Direct call failed; opening dialer instead.');
+            Linking.openURL(`tel:${cleaned}`);
+          }
+        } else {
+          Linking.openURL(`tel:${cleaned}`);
+        }
+      } catch (err) {
+        Linking.openURL(`tel:${cleaned}`);
+      }
+    } else {
+      Linking.openURL(`tel:${cleaned}`);
+    }
+  };
 
   const renderItem = ({ item }) => {
     const initials = getAvatarContent(item.name, item.phoneNumber);
@@ -91,11 +127,14 @@ function Recent() {
             {item.type} • {formatDuration(item.duration)}
           </Text>
           <Text style={[styles.callType, getTypeColor(item.type)]}>
-            {item.dateTime}
+            {new Date(parseInt(item.timestamp, 10)).toLocaleString()}
           </Text>
         </View>
 
-        <TouchableOpacity style={styles.callButton}>
+        <TouchableOpacity
+          style={styles.callButton}
+          onPress={() => makeDirectCall(item.phoneNumber)}
+        >
           <Icon name="call-outline" style={styles.callIcon} />
         </TouchableOpacity>
       </View>
@@ -106,12 +145,11 @@ function Recent() {
     <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <Icon name="chevron-back" style={styles.backIcon} />
         <Text style={styles.headerTitle}>Recents</Text>
       </View>
 
       {/* Search */}
-      <View style={styles.searchWrRecenter}>
+      <View style={styles.searchWrapper}>
         <TextInput
           placeholder="Search recents"
           style={styles.searchInput}
@@ -139,6 +177,7 @@ function Recent() {
   );
 }
 
+// Helper: Group logs by today, yesterday, older
 function getGroupedSections(logs) {
   const today = [];
   const yesterday = [];
@@ -148,7 +187,7 @@ function getGroupedSections(logs) {
   const todayDate = now.setHours(0, 0, 0, 0);
   const yesterdayDate = todayDate - 24 * 60 * 60 * 1000;
 
-  logs.forEach(log => {
+  logs.forEach((log) => {
     const logDate = parseInt(log.timestamp, 10);
     if (logDate >= todayDate) {
       today.push(log);
@@ -166,6 +205,7 @@ function getGroupedSections(logs) {
   return sections;
 }
 
+// Helper: call type color
 function getTypeColor(type) {
   switch (type) {
     case 'INCOMING':
@@ -180,10 +220,7 @@ function getTypeColor(type) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
+   container: { flex: 1, backgroundColor: '#FFFFFF' },
   header: {
     paddingTop: 52,
     paddingBottom: 12,
@@ -196,22 +233,12 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   headerTitle: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
     textAlign: 'center',
     fontSize: 20,
     fontWeight: '700',
     color: '#1F2937',
   },
-  backIcon: {
-    fontSize: 24,
-    color: '#6B7280',
-  },
-  searchWrRecenter: {
-    paddingHorizontal: 20,
-    marginVertical: 12,
-  },
+  searchWrapper: { paddingHorizontal: 20, marginVertical: 12 },
   searchInput: {
     backgroundColor: '#F3F4F6',
     borderRadius: 20,
@@ -256,10 +283,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 18,
   },
-  contactDetails: {
-    marginLeft: 14,
-    flex: 1,
-  },
+  contactDetails: { marginLeft: 14, flex: 1 },
   contactName: {
     fontSize: 16,
     fontWeight: '600',
@@ -285,10 +309,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#E0ECFF',
   },
-  callIcon: {
-    fontSize: 18,
-    color: '#2563EB',
-  },
+  callIcon: { fontSize: 18, color: '#2563EB' },
   empty: {
     textAlign: 'center',
     fontSize: 16,
@@ -296,5 +317,3 @@ const styles = StyleSheet.create({
     marginTop: 40,
   },
 });
-
-export default Recent;
